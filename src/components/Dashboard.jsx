@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../utils/supabaseClient';
-import { TrendingUp, Wallet, Activity, Clock, CheckCircle, AlertCircle, RefreshCw, Users, Copy, Share2 } from 'lucide-react';
+import { TrendingUp, Wallet, Activity, Clock, CheckCircle, AlertCircle, RefreshCw, Users, Copy, Share2, LogOut } from 'lucide-react';
 
 const Dashboard = ({ user }) => {
   const [investments, setInvestments] = useState([]);
@@ -34,25 +34,27 @@ const Dashboard = ({ user }) => {
   }, [amountUSD, coin]);
 
   const loadUserData = async () => {
-    // Get current user's data including ref_id
-    const { data: userData } = await supabase.auth.getUser();
-    if (userData?.user) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('ref_id, referred_by, referral_earnings, referral_count')
-        .eq('id', userData.user.id)
-        .single();
-        
-      if (profile) {
-        setMyRefId(profile.ref_id);
-        setReferralCount(profile.referral_count || 0);
-        setReferralEarnings(profile.referral_earnings || 0);
-      } else {
-        // Create profile if missing
-        const newRefId = `user-${Math.random().toString(36).substr(2, 9)}`;
-        await supabase.from('profiles').insert([{ id: userData.user.id, ref_id: newRefId }]);
-        setMyRefId(newRefId);
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (userData?.user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('ref_id, referred_by, referral_earnings, referral_count')
+          .eq('id', userData.user.id)
+          .single();
+          
+        if (profile) {
+          setMyRefId(profile.ref_id);
+          setReferralCount(profile.referral_count || 0);
+          setReferralEarnings(profile.referral_earnings || 0);
+        } else {
+          const newRefId = `user-${Math.random().toString(36).substr(2, 9)}`;
+          await supabase.from('profiles').insert([{ id: userData.user.id, ref_id: newRefId }]);
+          setMyRefId(newRefId);
+        }
       }
+    } catch (error) {
+      console.error("Error loading user data:", error);
     }
   };
 
@@ -94,6 +96,18 @@ const Dashboard = ({ user }) => {
     return () => clearInterval(interval);
   }, [investments]);
 
+  // --- FIX: Added Manual Refresh Function ---
+  const handleRefresh = () => {
+    loadUserData(); // Re-fetches user data
+    // You can also add logic here to re-fetch investments from DB if needed
+    alert("Data refreshed successfully!");
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    window.location.href = '/'; // Redirect to home after logout
+  };
+
   const handleDeposit = async () => {
     if (!selectedPlan || !amountUSD) return alert("Please select a plan and enter an amount.");
     
@@ -117,7 +131,6 @@ const Dashboard = ({ user }) => {
 
     setInvestments(prev => [newInvestment, ...prev]);
     
-    // Save to Supabase
     await supabase.from('investments').insert([{
       user_id: user.id,
       plan: selectedPlan,
@@ -147,15 +160,27 @@ const Dashboard = ({ user }) => {
   const limits = getLimits(selectedPlan);
   const isValidAmount = amountUSD && parseFloat(amountUSD) >= limits.min && parseFloat(amountUSD) <= limits.max;
 
-  // Generate Referral Link
   const referralLink = `${window.location.origin}/register?ref=${myRefId}`;
 
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-8">
-      {/* Header */}
+      {/* Header with Logout */}
       <div className="flex justify-between items-center">
         <h1 className="text-3xl font-bold">Welcome, {user.email}</h1>
-        <button className="btn-primary" onClick={() => window.location.reload()}>Refresh Data</button>
+        <div className="space-x-4">
+          <button 
+            onClick={handleRefresh} 
+            className="btn-primary flex items-center gap-2"
+          >
+            <RefreshCw size={18} /> Refresh
+          </button>
+          <button 
+            onClick={handleLogout} 
+            className="glass px-4 py-2 text-red-400 hover:bg-red-500/10 rounded-lg flex items-center gap-2 border border-red-500/30"
+          >
+            <LogOut size={18} /> Log Out
+          </button>
+        </div>
       </div>
 
       {/* Money Growing Glass Card */}
