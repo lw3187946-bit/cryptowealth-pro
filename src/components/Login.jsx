@@ -1,71 +1,52 @@
 import React, { useState } from 'react';
 import { supabase } from '../utils/supabaseClient';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const navigate = useNavigate();
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setError('');
-
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    
-    if (error) {
-      setError(error.message);
-    } else {
-      navigate('/dashboard');
-    }
     setLoading(false);
+    if (error) alert(error.message);
+    else navigate('/dashboard');
   };
 
   return (
-    <div className="flex items-center justify-center min-h-[80vh]">
+    <div className="flex items-center justify-center min-h-screen p-4">
       <div className="glass p-8 w-full max-w-md">
-        <h2 className="text-2xl font-bold mb-6 text-center">Login</h2>
-        
-        {error && <div className="bg-red-500/20 text-red-400 p-3 rounded mb-4">{error}</div>}
-
+        <h2 className="text-2xl font-bold mb-6 text-center">Welcome Back</h2>
         <form onSubmit={handleLogin} className="space-y-4">
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Email</label>
-            <input 
-              type="email" 
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full bg-black border border-gray-700 p-3 rounded text-white focus:border-blue-500 outline-none"
-              required
-            />
-          </div>
-          
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Password</label>
-            <input 
-              type="password" 
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-black border border-gray-700 p-3 rounded text-white focus:border-blue-500 outline-none"
-              required
-            />
-          </div>
-
-          <button 
-            type="submit" 
-            disabled={loading}
-            className="btn-primary w-full py-3"
-          >
-            {loading ? 'Logging in...' : 'Login'}
+          <input 
+            type="email" 
+            placeholder="Email Address" 
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full p-3 bg-black border border-gray-700 rounded text-white"
+          />
+          <input 
+            type="password" 
+            placeholder="Password" 
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full p-3 bg-black border border-gray-700 rounded text-white"
+          />
+          <button type="submit" disabled={loading} className="btn-primary w-full">
+            {loading ? 'Logging in...' : 'Log In'}
           </button>
         </form>
         
-        <p className="mt-4 text-center text-sm text-gray-400">
-          Don't have an account? <a href="/register" className="text-blue-400 hover:underline">Register</a>
-        </p>
+        <div className="mt-4 flex justify-between text-sm text-gray-400">
+          <Link to="/" className="hover:text-blue-400">← Back to Home</Link>
+          <Link to="/register" className="hover:text-blue-400">Create Account</Link>
+        </div>
       </div>
     </div>
   );

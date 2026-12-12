@@ -1,99 +1,338 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase } from '../utils/supabaseClient';
+import { TrendingUp, Wallet, Activity, Clock, CheckCircle, AlertCircle, RefreshCw, Users, Copy, Share2 } from 'lucide-react';
 
 const Dashboard = ({ user }) => {
-  const [balance, setBalance] = useState(0);
-  const [selectedPlan, setSelectedPlan] = useState(null);
+  const [investments, setInvestments] = useState([]);
+  const [totalBalance, setTotalBalance] = useState(0);
+  
+  // Form States
+  const [selectedPlan, setSelectedPlan] = useState('');
   const [coin, setCoin] = useState('BTC');
+  const [amountUSD, setAmountUSD] = useState('');
+  const [cryptoAmount, setCryptoAmount] = useState(0);
   const [walletAddress, setWalletAddress] = useState('');
-  const [status, setStatus] = useState('Pending');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [loadingPrice, setLoadingPrice] = useState(false);
 
-  // User Wallet Addresses provided by you
+  // Referral States
+  const [myRefId, setMyRefId] = useState(null);
+  const [referralCount, setReferralCount] = useState(0);
+  const [referralEarnings, setReferralEarnings] = useState(0);
+
+  // User Wallets
   const wallets = {
     BTC: 'bc1qzqk2a5gny5q9hr3w2c9z5wjukr0w9rdp0fcdkh',
     ETH: '0xE7E8ad39E20Ee39565B5a31baf61Fa8f77729690',
     SOL: '4dUpgoSzq7wDHbRLsYyE4uN4SMiqZwzRcT9nuh3jsLzq'
   };
 
+  // Fetch Prices & User Data on Load
+  useEffect(() => {
+    fetchPrices();
+    loadUserData();
+  }, [amountUSD, coin]);
+
+  const loadUserData = async () => {
+    // Get current user's data including ref_id
+    const { data: userData } = await supabase.auth.getUser();
+    if (userData?.user) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('ref_id, referred_by, referral_earnings, referral_count')
+        .eq('id', userData.user.id)
+        .single();
+        
+      if (profile) {
+        setMyRefId(profile.ref_id);
+        setReferralCount(profile.referral_count || 0);
+        setReferralEarnings(profile.referral_earnings || 0);
+      } else {
+        // Create profile if missing
+        const newRefId = `user-${Math.random().toString(36).substr(2, 9)}`;
+        await supabase.from('profiles').insert([{ id: userData.user.id, ref_id: newRefId }]);
+        setMyRefId(newRefId);
+      }
+    }
+  };
+
+  const fetchPrices = async () => {
+    if (!amountUSD || amountUSD < 0) return;
+    setLoadingPrice(true);
+    try {
+      const response = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd');
+      const data = await response.json();
+      
+      let rate = 0;
+      if (coin === 'BTC') rate = data.bitcoin.usd;
+      else if (coin === 'ETH') rate = data.ethereum.usd;
+      else if (coin === 'SOL') rate = data.solana.usd;
+
+      if (rate > 0) {
+        setCryptoAmount((parseFloat(amountUSD) / rate).toFixed(6));
+      }
+    } catch (error) {
+      console.error("Error fetching prices:", error);
+    } finally {
+      setLoadingPrice(false);
+    }
+  };
+
+  // Simulate Daily Growth
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setInvestments(prev => prev.map(inv => {
+        if (inv.status === 'Active') {
+          const dailyRate = inv.plan === 'Elite' ? 0.05 : (inv.plan === 'Growth' ? 0.03 : 0.02);
+          const newBalance = inv.currentValue + (inv.currentValue * dailyRate / 365); 
+          return { ...inv, currentValue: newBalance };
+        }
+        return inv;
+      }));
+      setTotalBalance(prev => investments.reduce((acc, curr) => acc + curr.currentValue, 0));
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [investments]);
+
   const handleDeposit = async () => {
-    if (!selectedPlan) return alert("Please select a plan first.");
+    if (!selectedPlan || !amountUSD) return alert("Please select a plan and enter an amount.");
     
-    // Generate unique wallet for this transaction (Simulated)
+    setIsGenerating(true);
     const uniqueId = Math.random().toString(36).substring(7);
     const depositWallet = `${wallets[coin]}-${uniqueId}`;
     
     setWalletAddress(depositWallet);
-    setStatus('Pending');
     
-    // Save to Supabase
-    await supabase.from('deposits').insert([{
+    const newInvestment = {
+      id: Date.now(),
       user_id: user.id,
       plan: selectedPlan,
       coin: coin,
-      amount: 0, // Pending confirmation
+      initialValue: parseFloat(amountUSD),
+      currentValue: parseFloat(amountUSD),
+      status: 'Pending',
+      wallet_address: depositWallet,
+      createdAt: new Date().toISOString()
+    };
+
+    setInvestments(prev => [newInvestment, ...prev]);
+    
+    // Save to Supabase
+    await supabase.from('investments').insert([{
+      user_id: user.id,
+      plan: selectedPlan,
+      coin: coin,
+      amount_usd: parseFloat(amountUSD),
+      amount_crypto: cryptoAmount,
       status: 'pending',
       wallet_address: depositWallet
     }]);
+    setIsGenerating(false);
   };
 
+  const copyToClipboard = (text) => {
+    navigator.clipboard.writeText(text);
+    alert("Copied to clipboard!");
+  };
+
+  const getLimits = (planName) => {
+    switch(planName) {
+      case 'Starter': return { min: 100, max: 1000 };
+      case 'Growth': return { min: 2000, max: 5000 };
+      case 'Elite': return { min: 5000, max: Infinity };
+      default: return { min: 0, max: Infinity };
+    }
+  };
+
+  const limits = getLimits(selectedPlan);
+  const isValidAmount = amountUSD && parseFloat(amountUSD) >= limits.min && parseFloat(amountUSD) <= limits.max;
+
+  // Generate Referral Link
+  const referralLink = `${window.location.origin}/register?ref=${myRefId}`;
+
   return (
-    <div className="max-w-6xl mx-auto p-6">
-      <h1 className="text-3xl font-bold mb-8">Welcome, {user.email}</h1>
-      
-      <div className="grid md:grid-cols-3 gap-6 mb-8">
-        <div className="glass p-6">
-          <h3 className="text-gray-400">Total Balance</h3>
-          <p className="text-4xl font-bold text-green-400">${balance.toFixed(2)}</p>
-        </div>
-        <div className="glass p-6">
-          <h3 className="text-gray-400">Daily Interest</h3>
-          <p className="text-2xl font-bold text-blue-400">+2.5%</p>
-        </div>
-        <div className="glass p-6">
-          <h3 className="text-gray-400">Active Plan</h3>
-          <p className="text-2xl font-bold">{selectedPlan || 'None'}</p>
+    <div className="max-w-7xl mx-auto p-6 space-y-8">
+      {/* Header */}
+      <div className="flex justify-between items-center">
+        <h1 className="text-3xl font-bold">Welcome, {user.email}</h1>
+        <button className="btn-primary" onClick={() => window.location.reload()}>Refresh Data</button>
+      </div>
+
+      {/* Money Growing Glass Card */}
+      <div className="glass p-8 relative overflow-hidden group">
+        <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/10 rounded-full blur-3xl -mr-16 -mt-16"></div>
+        <div className="relative z-10 flex flex-col md:flex-row justify-between items-center gap-6">
+          <div>
+            <h2 className="text-gray-400 text-lg mb-2">Total Portfolio Value</h2>
+            <div className="text-5xl font-bold text-gradient flex items-center gap-3">
+              ${totalBalance.toFixed(2)}
+              <TrendingUp className="text-green-400 w-8 h-8 animate-pulse" />
+            </div>
+            <p className="text-green-400 mt-2 flex items-center gap-2">
+              <Activity size={16} /> Live Growth Active
+            </p>
+          </div>
+          <div className="w-full md:w-1/2">
+            <div className="flex justify-between text-sm text-gray-400 mb-2">
+              <span>Daily Yield Progress</span>
+              <span>+{((totalBalance * 0.05) / totalBalance * 100).toFixed(2)}%</span>
+            </div>
+            <div className="h-4 bg-gray-800 rounded-full overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-blue-500 to-green-400 w-[65%] animate-pulse"></div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="glass p-8">
-        <h2 className="text-2xl font-bold mb-6">New Investment</h2>
-        
-        <div className="grid md:grid-cols-2 gap-6 mb-6">
-          <div>
-            <label className="block text-gray-400 mb-2">Select Plan</label>
-            <select 
-              onChange={(e) => setSelectedPlan(e.target.value)}
-            >
-              <option value="">Choose Plan</option>
-              <option value="Starter ($100-$1000)">Starter ($100-$1000)</option>
-              <option value="Growth ($2000-$5000)">Growth ($2000-$5000)</option>
-              <option value="Elite ($5000+)">Elite ($5000+)</option>
-            </select>
+      {/* Referral Section */}
+      <div className="glass p-6 border-l-4 border-purple-500">
+        <div className="flex flex-col md:flex-row justify-between items-center gap-4">
+          <div className="flex items-center gap-4">
+            <div className="bg-purple-500/20 p-3 rounded-full">
+              <Users className="text-purple-400 w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold">Referral Program</h3>
+              <p className="text-gray-400 text-sm">Earn 2% on every deposit made by your friends.</p>
+            </div>
           </div>
           
-          <div>
-            <label className="block text-gray-400 mb-2">Select Coin</label>
-            <select 
-              onChange={(e) => setCoin(e.target.value)}
-            >
-              <option value="BTC">Bitcoin (BTC)</option>
-              <option value="ETH">Ethereum (ETH)</option>
-              <option value="SOL">Solana (SOL)</option>
-            </select>
+          <div className="flex-1 w-full md:w-auto">
+            <div className="flex items-center bg-black border border-gray-700 rounded p-2">
+              <input 
+                type="text" 
+                value={referralLink} 
+                readOnly 
+                className="bg-transparent border-none outline-none text-sm w-full text-gray-300"
+              />
+              <button 
+                onClick={() => copyToClipboard(referralLink)}
+                className="ml-2 text-blue-400 hover:text-white"
+              >
+                <Copy size={16} />
+              </button>
+              <button className="ml-2 text-green-400 hover:text-white">
+                <Share2 size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="text-center">
+            <p className="text-2xl font-bold text-purple-400">{referralCount}</p>
+            <p className="text-xs text-gray-500 uppercase">Friends Invited</p>
           </div>
         </div>
+      </div>
 
-        <button onClick={handleDeposit} className="btn-primary w-full py-4">
-          Generate Deposit Address
-        </button>
+      {/* Investment Creation Section */}
+      <div className="grid md:grid-cols-3 gap-8">
+        <div className="md:col-span-1 glass p-6">
+          <h3 className="text-xl font-bold mb-4">New Investment</h3>
+          
+          <div className="space-y-4">
+            <div>
+              <label className="block text-gray-400 text-sm mb-1">Select Plan</label>
+              <select 
+                className="w-full bg-black border border-gray-700 p-3 rounded text-white focus:border-blue-500 outline-none"
+                onChange={(e) => { setSelectedPlan(e.target.value); setAmountUSD(''); }}
+              >
+                <option value="">Choose Plan</option>
+                <option value="Starter">Starter ($100-$1000)</option>
+                <option value="Growth">Growth ($2000-$5000)</option>
+                <option value="Elite">Elite ($5000+)</option>
+              </select>
+            </div>
 
-        {walletAddress && (
-          <div className="mt-6 p-4 bg-gray-900 rounded border border-gray-700">
-            <p className="text-sm text-gray-400 mb-2">Send exact amount to this address:</p>
-            <p className="font-mono text-lg break-all">{walletAddress}</p>
-            <p className="mt-2 text-yellow-400 text-sm">Status: {status}</p>
+            <div>
+              <label className="block text-gray-400 text-sm mb-1">Currency</label>
+              <select 
+                className="w-full bg-black border border-gray-700 p-3 rounded text-white focus:border-blue-500 outline-none"
+                onChange={(e) => setCoin(e.target.value)}
+              >
+                <option value="BTC">Bitcoin (BTC)</option>
+                <option value="ETH">Ethereum (ETH)</option>
+                <option value="SOL">Solana (SOL)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-gray-400 text-sm mb-1">Amount (USD)</label>
+              <input 
+                type="number" 
+                placeholder={`Min: $${limits.min} | Max: $${limits.max === Infinity ? '∞' : limits.max}`}
+                className={`w-full bg-black border ${isValidAmount ? 'border-green-500' : 'border-gray-700'} p-3 rounded text-white focus:border-blue-500 outline-none`}
+                value={amountUSD}
+                onChange={(e) => setAmountUSD(e.target.value)}
+              />
+              {!isValidAmount && selectedPlan && (
+                <p className="text-red-400 text-xs mt-1">Must be between ${limits.min} and ${limits.max === Infinity ? 'Unlimited' : limits.max}</p>
+              )}
+            </div>
+
+            <button 
+              onClick={handleDeposit}
+              disabled={!selectedPlan || !isValidAmount || isGenerating}
+              className={`w-full btn-primary py-3 rounded flex justify-center items-center gap-2 ${!isValidAmount ? 'opacity-50 cursor-not-allowed' : ''}`}
+            >
+              {isGenerating ? <Clock className="animate-spin" /> : <Wallet />}
+              {isGenerating ? 'Processing...' : 'Generate Address'}
+            </button>
           </div>
-        )}
+
+          {/* Generated Address Display */}
+          {walletAddress && (
+            <div className="mt-6 p-4 bg-gray-900/50 rounded border border-blue-500/30">
+              <p className="text-xs text-blue-400 mb-1 uppercase tracking-wider">Send Exact Amount To:</p>
+              <p className="font-mono text-sm break-all text-white">{walletAddress}</p>
+              <div className="mt-2 pt-2 border-t border-gray-700 flex justify-between items-center">
+                <span className="text-xs text-gray-400">You Send:</span>
+                <span className="font-bold text-green-400">
+                  {loadingPrice ? 'Calculating...' : `${cryptoAmount} ${coin}`}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Investments List */}
+        <div className="md:col-span-2 space-y-4">
+          <h3 className="text-xl font-bold">Your Investments</h3>
+          {investments.length === 0 ? (
+            <div className="glass p-8 text-center text-gray-500">No active investments yet.</div>
+          ) : (
+            investments.map((inv) => (
+              <div key={inv.id} className="glass p-5 hover:bg-white/5 transition-colors">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                      inv.coin === 'BTC' ? 'bg-orange-500/20 text-orange-500' : 
+                      inv.coin === 'ETH' ? 'bg-blue-500/20 text-blue-500' : 'bg-purple-500/20 text-purple-500'
+                    }`}>
+                      {inv.coin === 'BTC' ? '₿' : inv.coin === 'ETH' ? 'Ξ' : '◎'}
+                    </div>
+                    <div>
+                      <p className="font-bold">{inv.plan} Plan</p>
+                      <p className="text-xs text-gray-400">${inv.initialValue} • Created {new Date(inv.createdAt).toLocaleDateString()}</p>
+                    </div>
+                  </div>
+                  
+                  <div className="text-right">
+                    <p className="text-xl font-bold">${inv.currentValue.toFixed(2)}</p>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
+                      inv.status === 'Active' ? 'bg-green-500/20 text-green-400' : 
+                      inv.status === 'Pending' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-gray-500/20 text-gray-400'
+                    }`}>
+                      {inv.status}
+                    </span>
+                  </div>
+                </div>
+                <div className="bg-black/30 p-3 rounded text-xs font-mono break-all text-gray-400 border border-gray-800">
+                  {inv.wallet_address}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );
