@@ -1,0 +1,27 @@
+// src/components/Navbar.jsx
+import React from 'react';
+import { Link } from 'react-router-dom';
+
+const Navbar = ({ user }) => {
+  return (
+    <nav className="flex justify-between items-center p-6 glass sticky top-0 z-50 bg-black/90">
+      {/* Logo Text Only */}
+      <div className="flex items-center gap-2 cursor-pointer" onClick={() => window.location.href = '/'}>
+        <span className="text-xl font-bold tracking-wider text-white">CRYPTO<span className="text-blue-400">WEALTH</span></span>
+      </div>
+
+      <div className="space-x-6">
+        {!user ? (
+          <>
+            <Link to="/" className="hover:text-blue-400 transition-colors">Home</Link>
+            <button className="btn-primary px-4 py-2 rounded-lg shadow-lg hover:shadow-blue-500/50">Register</button>
+          </>
+        ) : (
+          <Link to="/dashboard" className="btn-primary px-4 py-2 rounded-lg shadow-lg hover:shadow-blue-500/50">Dashboard</Link>
+        )}
+      </div>
+    </nav>
+  );
+};
+
+export default Navbar;
