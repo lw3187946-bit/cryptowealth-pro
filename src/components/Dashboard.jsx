@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../utils/supabaseClient';
-import { TrendingUp, Wallet, Activity, Clock, CheckCircle, AlertCircle, RefreshCw, Users, Copy, Share2, LogOut } from 'lucide-react';
+import { TrendingUp, Wallet, Activity, Clock, CheckCircle, AlertCircle, RefreshCw, Users, Copy, Share2, LogOut, ArrowDownToLine, Lock, Unlock } from 'lucide-react';
 
 const Dashboard = ({ user }) => {
   const [investments, setInvestments] = useState([]);
@@ -31,15 +31,16 @@ const Dashboard = ({ user }) => {
   useEffect(() => {
     fetchPrices();
     loadUserData();
-  }, [amountUSD, coin]);
+  }, []);
 
   const loadUserData = async () => {
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (userData?.user) {
+        // Load Profile
         const { data: profile } = await supabase
           .from('profiles')
-          .select('ref_id, referred_by, referral_earnings, referral_count')
+          .select('ref_id, referral_earnings, referral_count')
           .eq('id', userData.user.id)
           .single();
           
@@ -51,6 +52,18 @@ const Dashboard = ({ user }) => {
           const newRefId = `user-${Math.random().toString(36).substr(2, 9)}`;
           await supabase.from('profiles').insert([{ id: userData.user.id, ref_id: newRefId }]);
           setMyRefId(newRefId);
+        }
+
+        // Load Investments
+        const { data: invData } = await supabase
+          .from('investments')
+          .select('*')
+          .eq('user_id', userData.user.id)
+          .order('created_at', { ascending: false });
+        
+        if (invData) {
+          setInvestments(invData);
+          calculateTotals(invData);
         }
       }
     } catch (error) {
@@ -80,32 +93,63 @@ const Dashboard = ({ user }) => {
     }
   };
 
-  // Simulate Daily Growth
+  const calculateTotals = (data) => {
+    const total = data.reduce((acc, curr) => acc + (curr.current_value || 0), 0);
+    setTotalBalance(total);
+  };
+
+  // Simulate Daily Growth & Maturity Check
   useEffect(() => {
     const interval = setInterval(() => {
-      setInvestments(prev => prev.map(inv => {
-        if (inv.status === 'Active') {
-          const dailyRate = inv.plan === 'Elite' ? 0.05 : (inv.plan === 'Growth' ? 0.03 : 0.02);
-          const newBalance = inv.currentValue + (inv.currentValue * dailyRate / 365); 
-          return { ...inv, currentValue: newBalance };
+      setInvestments(prevInv => {
+        let changed = false;
+        const updated = prevInv.map(inv => {
+          if (inv.status === 'Active') {
+            // Calculate Interest
+            const dailyRate = inv.plan === 'Elite' ? 0.05 : (inv.plan === 'Growth' ? 0.03 : 0.02);
+            const newBalance = inv.current_value + (inv.current_value * dailyRate / 365); 
+            
+            // Check Maturity
+            const now = new Date();
+            const created = new Date(inv.created_at);
+            const diffDays = Math.floor((now - created) / (1000 * 60 * 60 * 24));
+            
+            let newStatus = inv.status;
+            if (diffDays >= 4 && inv.plan === 'Elite') {
+              newStatus = 'Matured';
+            }
+
+            if (newBalance !== inv.current_value || newStatus !== inv.status) {
+              changed = true;
+              return { ...inv, current_value: newBalance, status: newStatus };
+            }
+          }
+          return inv;
+        });
+
+        if (changed) {
+          // Update DB with new values
+          updated.forEach(inv => {
+             if(inv.status === 'Matured' || inv.current_value !== investments.find(i=>i.id===inv.id)?.current_value) {
+                 // In a real app, you'd batch update here
+             }
+          });
         }
-        return inv;
-      }));
-      setTotalBalance(prev => investments.reduce((acc, curr) => acc + curr.currentValue, 0));
-    }, 5000);
+        return updated;
+      });
+    }, 10000); // Updates every 10 seconds for demo
     return () => clearInterval(interval);
   }, [investments]);
 
-  // --- FIX: Added Manual Refresh Function ---
+  // --- Functions ---
+
   const handleRefresh = () => {
-    loadUserData(); // Re-fetches user data
-    // You can also add logic here to re-fetch investments from DB if needed
-    alert("Data refreshed successfully!");
+    loadUserData();
   };
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
-    window.location.href = '/'; // Redirect to home after logout
+    window.location.href = '/';
   };
 
   const handleDeposit = async () => {
@@ -122,11 +166,11 @@ const Dashboard = ({ user }) => {
       user_id: user.id,
       plan: selectedPlan,
       coin: coin,
-      initialValue: parseFloat(amountUSD),
-      currentValue: parseFloat(amountUSD),
+      initial_value: parseFloat(amountUSD),
+      current_value: parseFloat(amountUSD),
       status: 'Pending',
       wallet_address: depositWallet,
-      createdAt: new Date().toISOString()
+      created_at: new Date().toISOString()
     };
 
     setInvestments(prev => [newInvestment, ...prev]);
@@ -141,6 +185,26 @@ const Dashboard = ({ user }) => {
       wallet_address: depositWallet
     }]);
     setIsGenerating(false);
+  };
+
+  const handleWithdrawRequest = async (investment) => {
+    if(!confirm(`Request withdrawal of $${investment.current_value.toFixed(2)}?`)) return;
+
+    const { error } = await supabase.from('withdrawals').insert([{
+      user_id: user.id,
+      investment_id: investment.id,
+      amount_usd: investment.current_value,
+      status: 'pending',
+      requested_at: new Date().toISOString()
+    }]);
+
+    if(error) {
+      alert("Error requesting withdrawal");
+    } else {
+      alert("Withdrawal request sent! Waiting for admin approval.");
+      // Update local state to show pending
+      setInvestments(prev => prev.map(i => i.id === investment.id ? {...i, status: 'Processing Withdrawal'} : i));
+    }
   };
 
   const copyToClipboard = (text) => {
@@ -164,20 +228,14 @@ const Dashboard = ({ user }) => {
 
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-8">
-      {/* Header with Logout */}
+      {/* Header */}
       <div className="flex justify-between items-center">
         <h1 className="text-3xl font-bold">Welcome, {user.email}</h1>
         <div className="space-x-4">
-          <button 
-            onClick={handleRefresh} 
-            className="btn-primary flex items-center gap-2"
-          >
+          <button onClick={handleRefresh} className="btn-primary flex items-center gap-2">
             <RefreshCw size={18} /> Refresh
           </button>
-          <button 
-            onClick={handleLogout} 
-            className="glass px-4 py-2 text-red-400 hover:bg-red-500/10 rounded-lg flex items-center gap-2 border border-red-500/30"
-          >
+          <button onClick={handleLogout} className="glass px-4 py-2 text-red-400 hover:bg-red-500/10 rounded-lg flex items-center gap-2 border border-red-500/30">
             <LogOut size={18} /> Log Out
           </button>
         </div>
@@ -230,15 +288,8 @@ const Dashboard = ({ user }) => {
                 readOnly 
                 className="bg-transparent border-none outline-none text-sm w-full text-gray-300"
               />
-              <button 
-                onClick={() => copyToClipboard(referralLink)}
-                className="ml-2 text-blue-400 hover:text-white"
-              >
-                <Copy size={16} />
-              </button>
-              <button className="ml-2 text-green-400 hover:text-white">
-                <Share2 size={16} />
-              </button>
+              <button onClick={() => copyToClipboard(referralLink)} className="ml-2 text-blue-400 hover:text-white"><Copy size={16} /></button>
+              <button className="ml-2 text-green-400 hover:text-white"><Share2 size={16} /></button>
             </div>
           </div>
 
@@ -326,7 +377,7 @@ const Dashboard = ({ user }) => {
             <div className="glass p-8 text-center text-gray-500">No active investments yet.</div>
           ) : (
             investments.map((inv) => (
-              <div key={inv.id} className="glass p-5 hover:bg-white/5 transition-colors">
+              <div key={inv.id} className="glass p-5 hover:bg-white/5 transition-colors relative overflow-hidden">
                 <div className="flex justify-between items-start mb-4">
                   <div className="flex items-center gap-3">
                     <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
@@ -337,20 +388,48 @@ const Dashboard = ({ user }) => {
                     </div>
                     <div>
                       <p className="font-bold">{inv.plan} Plan</p>
-                      <p className="text-xs text-gray-400">${inv.initialValue} • Created {new Date(inv.createdAt).toLocaleDateString()}</p>
+                      <p className="text-xs text-gray-400">${inv.initial_value} • Created {new Date(inv.created_at).toLocaleDateString()}</p>
                     </div>
                   </div>
                   
                   <div className="text-right">
-                    <p className="text-xl font-bold">${inv.currentValue.toFixed(2)}</p>
+                    <p className="text-xl font-bold">${inv.current_value.toFixed(2)}</p>
                     <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
                       inv.status === 'Active' ? 'bg-green-500/20 text-green-400' : 
-                      inv.status === 'Pending' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-gray-500/20 text-gray-400'
+                      inv.status === 'Matured' ? 'bg-yellow-500/20 text-yellow-400' : 
+                      inv.status === 'Processing Withdrawal' ? 'bg-blue-500/20 text-blue-400' :
+                      inv.status === 'Completed' ? 'bg-gray-500/20 text-gray-400' : 'bg-yellow-500/20 text-yellow-400'
                     }`}>
                       {inv.status}
                     </span>
                   </div>
                 </div>
+
+                {/* Withdrawal Logic */}
+                {inv.status === 'Matured' && (
+                   <div className="mb-4 p-3 bg-yellow-900/20 border border-yellow-500/30 rounded flex justify-between items-center">
+                     <div className="flex items-center gap-2 text-yellow-400">
+                       <Unlock size={16} />
+                       <span className="text-sm font-bold">Ready for Withdrawal</span>
+                     </div>
+                     <button 
+                        onClick={() => handleWithdrawRequest(inv)}
+                        className="bg-yellow-500 text-black px-4 py-1 rounded font-bold text-sm hover:bg-yellow-400"
+                     >
+                       Withdraw Funds
+                     </button>
+                   </div>
+                )}
+
+                {inv.status === 'Processing Withdrawal' && (
+                   <div className="mb-4 p-3 bg-blue-900/20 border border-blue-500/30 rounded flex justify-between items-center">
+                     <div className="flex items-center gap-2 text-blue-400">
+                       <Lock size={16} />
+                       <span className="text-sm font-bold">Awaiting Admin Approval</span>
+                     </div>
+                   </div>
+                )}
+
                 <div className="bg-black/30 p-3 rounded text-xs font-mono break-all text-gray-400 border border-gray-800">
                   {inv.wallet_address}
                 </div>
