@@ -15,6 +15,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null); 
   const [loading, setLoading] = useState(true);
+  const Home = ({ user }) => ( // <--- Accept user prop  
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -45,7 +46,7 @@ function App() {
       <div className="min-h-screen bg-black text-white">
         <Navbar user={user} profile={profile} />
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<Home user={user} />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/privacy" element={<Legal type="privacy" />} />
@@ -57,13 +58,13 @@ function App() {
     </Router>
   );
 }
-
+                                            
 // Home Component containing Hero, Plans, Activity, Footer
 const Home = () => (
   <>
     <Hero />
     <div className="container mx-auto px-4 py-12">
-      <Plans />
+      <Plans user={user} /> {/* <--- Pass user here */}
       <LiveActivity />
     </div>
     <footer className="bg-gray-900 py-8 mt-12 text-center text-gray-400">
@@ -78,3 +79,4 @@ const Home = () => (
 );
 
 export default App;
+            
