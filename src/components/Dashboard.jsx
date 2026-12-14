@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../utils/supabaseClient';
-import { TrendingUp, Wallet, Activity, Clock, CheckCircle, AlertCircle, RefreshCw, Users, Copy, Share2, LogOut, ArrowDownToLine, Lock, Unlock } from 'lucide-react';
+import { TrendingUp, Wallet, Activity, Clock, CheckCircle, AlertCircle, RefreshCw, Users, Copy, Share2, LogOut, ArrowDownToLine, Lock, Unlock, DollarSign, Bitcoin, Eth, Coins } from 'lucide-react';
 
 const Dashboard = ({ user }) => {
   const [investments, setInvestments] = useState([]);
@@ -19,8 +19,9 @@ const Dashboard = ({ user }) => {
   const [myRefId, setMyRefId] = useState(null);
   const [referralCount, setReferralCount] = useState(0);
   const [referralEarnings, setReferralEarnings] = useState(0);
+  const [userName, setUserName] = useState('User');
 
-  // User Wallets
+  // User Wallets - Single address per coin
   const wallets = {
     BTC: 'bc1qzqk2a5gny5q9hr3w2c9z5wjukr0w9rdp0fcdkh',
     ETH: '0xE7E8ad39E20Ee39565B5a31baf61Fa8f77729690',
@@ -37,6 +38,10 @@ const Dashboard = ({ user }) => {
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (userData?.user) {
+        // Generate a clean display name
+        const displayName = `User_${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
+        setUserName(displayName);
+
         // Load Profile
         const { data: profile } = await supabase
           .from('profiles')
@@ -84,7 +89,7 @@ const Dashboard = ({ user }) => {
       else if (coin === 'SOL') rate = data.solana.usd;
 
       if (rate > 0) {
-        setCryptoAmount((parseFloat(amountUSD) / rate).toFixed(6));
+        setCryptoAmount((parseFloat(amountUSD) / rate).toFixed(8)); // High precision
       }
     } catch (error) {
       console.error("Error fetching prices:", error);
@@ -92,6 +97,11 @@ const Dashboard = ({ user }) => {
       setLoadingPrice(false);
     }
   };
+
+  // Trigger price fetch when inputs change
+  useEffect(() => {
+    fetchPrices();
+  }, [amountUSD, coin]);
 
   const calculateTotals = (data) => {
     const total = data.reduce((acc, curr) => acc + (curr.current_value || 0), 0);
@@ -128,16 +138,13 @@ const Dashboard = ({ user }) => {
         });
 
         if (changed) {
-          // Update DB with new values
           updated.forEach(inv => {
-             if(inv.status === 'Matured' || inv.current_value !== investments.find(i=>i.id===inv.id)?.current_value) {
-                 // In a real app, you'd batch update here
-             }
+             // In a real app, batch update here
           });
         }
         return updated;
       });
-    }, 10000); // Updates every 10 seconds for demo
+    }, 10000); 
     return () => clearInterval(interval);
   }, [investments]);
 
@@ -156,11 +163,12 @@ const Dashboard = ({ user }) => {
     if (!selectedPlan || !amountUSD) return alert("Please select a plan and enter an amount.");
     
     setIsGenerating(true);
-    const uniqueId = Math.random().toString(36).substring(7);
-    const depositWallet = `${wallets[coin]}-${uniqueId}`;
+    // Use the SINGLE global wallet address for this coin
+    const depositWallet = wallets[coin]; 
     
     setWalletAddress(depositWallet);
     
+    // Create investment record
     const newInvestment = {
       id: Date.now(),
       user_id: user.id,
@@ -202,7 +210,6 @@ const Dashboard = ({ user }) => {
       alert("Error requesting withdrawal");
     } else {
       alert("Withdrawal request sent! Waiting for admin approval.");
-      // Update local state to show pending
       setInvestments(prev => prev.map(i => i.id === investment.id ? {...i, status: 'Processing Withdrawal'} : i));
     }
   };
@@ -226,11 +233,19 @@ const Dashboard = ({ user }) => {
 
   const referralLink = `${window.location.origin}/register?ref=${myRefId}`;
 
+  // Helper to get icon based on coin
+  const getCoinIcon = (c) => {
+    if(c === 'BTC') return <Bitcoin className="text-orange-500 w-6 h-6" />;
+    if(c === 'ETH') return <Eth className="text-blue-500 w-6 h-6" />;
+    if(c === 'SOL') return <Coins className="text-purple-500 w-6 h-6" />;
+    return null;
+  };
+
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-8">
       {/* Header */}
       <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold">Welcome, {user.email}</h1>
+        <h1 className="text-3xl font-bold">Welcome, {userName}</h1>
         <div className="space-x-4">
           <button onClick={handleRefresh} className="btn-primary flex items-center gap-2">
             <RefreshCw size={18} /> Refresh
@@ -358,13 +373,27 @@ const Dashboard = ({ user }) => {
           {/* Generated Address Display */}
           {walletAddress && (
             <div className="mt-6 p-4 bg-gray-900/50 rounded border border-blue-500/30">
-              <p className="text-xs text-blue-400 mb-1 uppercase tracking-wider">Send Exact Amount To:</p>
-              <p className="font-mono text-sm break-all text-white">{walletAddress}</p>
-              <div className="mt-2 pt-2 border-t border-gray-700 flex justify-between items-center">
-                <span className="text-xs text-gray-400">You Send:</span>
-                <span className="font-bold text-green-400">
-                  {loadingPrice ? 'Calculating...' : `${cryptoAmount} ${coin}`}
-                </span>
+              <div className="flex justify-between items-start mb-2">
+                <p className="text-xs text-blue-400 uppercase tracking-wider font-bold">Send Exact Amount To:</p>
+                <button onClick={() => copyToClipboard(walletAddress)} className="text-gray-400 hover:text-white"><Copy size={14} /></button>
+              </div>
+              
+              <div className="font-mono text-sm break-all text-white mb-3 bg-black/50 p-2 rounded border border-gray-800">
+                {walletAddress}
+              </div>
+
+              <div className="pt-2 border-t border-gray-700 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-gray-400">You Send:</span>
+                  <span className="font-bold text-green-400 flex items-center gap-2">
+                    {loadingPrice ? 'Calculating...' : `${cryptoAmount} ${coin}`}
+                    {getCoinIcon(coin)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-gray-400">Value:</span>
+                  <span className="text-xs text-gray-300">${amountUSD} USD</span>
+                </div>
               </div>
             </div>
           )}
@@ -384,7 +413,7 @@ const Dashboard = ({ user }) => {
                       inv.coin === 'BTC' ? 'bg-orange-500/20 text-orange-500' : 
                       inv.coin === 'ETH' ? 'bg-blue-500/20 text-blue-500' : 'bg-purple-500/20 text-purple-500'
                     }`}>
-                      {inv.coin === 'BTC' ? '₿' : inv.coin === 'ETH' ? 'Ξ' : '◎'}
+                      {getCoinIcon(inv.coin)}
                     </div>
                     <div>
                       <p className="font-bold">{inv.plan} Plan</p>
@@ -431,7 +460,7 @@ const Dashboard = ({ user }) => {
                 )}
 
                 <div className="bg-black/30 p-3 rounded text-xs font-mono break-all text-gray-400 border border-gray-800">
-                  {inv.wallet_address}
+                  Deposit Address Used: {inv.wallet_address}
                 </div>
               </div>
             ))
