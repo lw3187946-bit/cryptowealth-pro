@@ -1,44 +1,58 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { supabase } from '../utils/supabaseClient';
 
 const Navbar = ({ user }) => {
+  const [displayName, setDisplayName] = useState('User');
+
+  useEffect(() => {
+    if (user?.id) {
+      // Fetch the profile to get the full_name
+      supabase
+        .from('profiles')
+        .select('full_name')
+        .eq('id', user.id)
+        .single()
+        .then(({ data }) => {
+          if (data && data.full_name) {
+            setDisplayName(data.full_name);
+          } else {
+            setDisplayName(user.email.split('@')[0]); // Fallback to email username
+          }
+        });
+    }
+  }, [user]);
+
   return (
-    <nav className="sticky top-0 z-50 glass border-b border-gray-800">
-      {/* Top Bar: Live Ticker */}
-      <div className="bg-black/80 border-b border-gray-800 py-1 overflow-hidden whitespace-nowrap">
-        <div className="inline-block animate-marquee text-xs text-gray-400 px-4">
-          <span className="mx-4">BTC: $68,420 <span className="text-green-500">▲ 2.4%</span></span>
-          <span className="mx-4">ETH: $3,890 <span className="text-green-500">▲ 1.8%</span></span>
-          <span className="mx-4">SOL: $145 <span className="text-red-500">▼ 0.5%</span></span>
-          <span className="mx-4">XRP: $0.62 <span className="text-green-500">▲ 0.1%</span></span>
+    <nav className="flex justify-between items-center p-6 glass sticky top-0 z-50 border-b border-gray-800 bg-black/90 backdrop-blur-md">
+      
+      {/* --- CREATIVE LOGO SECTION --- */}
+      <div className="flex items-center gap-3 cursor-pointer" onClick={() => window.location.href = '/'}>
+        {/* Sky Blue Box with White C */}
+        <div className="w-10 h-10 bg-sky-500 rounded-lg flex items-center justify-center shadow-[0_0_15px_rgba(56,189,248,0.5)] transform hover:scale-105 transition-transform duration-200">
+          <span className="text-white font-bold text-xl leading-none tracking-tighter">C</span>
         </div>
+        
+        <span className="text-xl font-bold tracking-wider hidden sm:block">
+          CRYPTO<span className="text-sky-400">WEALTH</span>
+        </span>
       </div>
+      {/* ---------------------------- */}
 
-      {/* Main Nav */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
-          <div className="flex items-center gap-2">
-            <img src="/logo.png" alt="Logo" className="h-8 w-8 rounded-full object-cover" />
-            <span className="text-xl font-bold tracking-wider">CRYPTO<span className="text-blue-500">WEALTH</span></span>
-          </div>
-          
-          <div className="hidden md:flex items-center space-x-8">
-            <Link to="/" className="text-gray-300 hover:text-white hover:text-blue-400 transition">Home</Link>
-            <Link to="/#plans" className="text-gray-300 hover:text-white hover:text-blue-400 transition">Plans</Link>
-            <Link to="/#activity" className="text-gray-300 hover:text-white hover:text-blue-400 transition">Activity</Link>
-          </div>
+      <div className="space-x-6 flex items-center">
+        {/* Display the fetched name here */}
+        <span className="hidden md:inline text-gray-300 font-medium mr-2 text-sm">
+          Hi, {displayName}
+        </span>
 
-          <div className="flex items-center gap-4">
-            {!user ? (
-              <>
-                <Link to="/login" className="text-gray-300 hover:text-white px-3 py-2">Log In</Link>
-                <Link to="/register" className="btn-primary">Register</Link>
-              </>
-            ) : (
-              <Link to="/dashboard" className="btn-primary">Dashboard</Link>
-            )}
-          </div>
-        </div>
+        {!user ? (
+          <>
+            <Link to="/" className="hover:text-sky-400 transition hidden sm:inline">Home</Link>
+            <button className="btn-primary px-4 py-2 rounded-lg shadow-lg shadow-blue-500/20">Register</button>
+          </>
+        ) : (
+          <Link to="/dashboard" className="btn-primary px-4 py-2 rounded-lg shadow-lg shadow-blue-500/20">Dashboard</Link>
+        )}
       </div>
     </nav>
   );

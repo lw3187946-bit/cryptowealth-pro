@@ -12,7 +12,8 @@ const Register = () => {
   const handleRegister = async (e) => {
     e.preventDefault();
     setLoading(true);
-    
+
+    // 1. Create Auth User
     const { data: authData, error: authError } = await supabase.auth.signUp({
       email,
       password,
@@ -24,13 +25,17 @@ const Register = () => {
       return;
     }
 
-    // Save the Name to the profiles table
+    // 2. Save Profile Data
     if (authData.user) {
-      const { error: profileError } = await supabase.from('profiles').insert([
-        { id: authData.user.id, full_name: name, email: email }
-      ]);
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .insert([{ 
+          id: authData.user.id, 
+          full_name: name, 
+          email: email 
+        }]);
 
-      if (profileError) console.error("Profile error", profileError);
+      if (profileError) console.error("Profile error:", profileError);
     }
 
     setLoading(false);
@@ -38,40 +43,49 @@ const Register = () => {
   };
 
   return (
-    <div className="flex items-center justify-center min-h-screen p-4">
-      <div className="glass p-8 w-full max-w-md">
-        <h2 className="text-2xl font-bold mb-6 text-center">Create Account</h2>
+    <div className="flex items-center justify-center min-h-screen bg-black p-4">
+      <div className="glass p-8 w-full max-w-md border border-gray-700 rounded-xl shadow-lg">
+        <h2 className="text-2xl font-bold mb-6 text-center text-white">
+          Create Account
+        </h2>
+        
         <form onSubmit={handleRegister} className="space-y-4">
-          <input 
-            type="text" 
-            placeholder="Full Name" 
+          <input
+            type="text"
+            placeholder="Full Name"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full p-3 bg-black border border-gray-700 rounded text-white"
+            className="w-full p-3 bg-black/50 border border-gray-700 rounded text-white focus:border-blue-500 outline-none transition"
           />
-          <input 
-            type="email" 
-            placeholder="Email Address" 
+          
+          <input
+            type="email"
+            placeholder="Email Address"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full p-3 bg-black border border-gray-700 rounded text-white"
+            className="w-full p-3 bg-black/50 border border-gray-700 rounded text-white focus:border-blue-500 outline-none transition"
           />
-          <input 
-            type="password" 
-            placeholder="Password" 
+          
+          <input
+            type="password"
+            placeholder="Password"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full p-3 bg-black border border-gray-700 rounded text-white"
+            className="w-full p-3 bg-black/50 border border-gray-700 rounded text-white focus:border-blue-500 outline-none transition"
           />
-          <button type="submit" disabled={loading} className="btn-primary w-full">
+          
+          <button 
+            type="submit" 
+            disabled={loading} 
+            className="w-full btn-primary py-3 rounded font-bold mt-4"
+          >
             {loading ? 'Creating...' : 'Register'}
           </button>
         </form>
-        
-        {/* FIXED: Using Link instead of <a> */}
+
         <p className="mt-4 text-center text-sm text-gray-400">
           Already registered? <Link to="/login" className="text-blue-400 hover:underline">Log In</Link>
         </p>
